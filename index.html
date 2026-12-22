@@ -1,0 +1,273 @@
+<!doctype html>
+<html lang="zh">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1"
+  /><title>DocAudit Agent</title
+  ><style>
+    :root {
+      --blue: #3450af;
+    }
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      background: #f2f5f9;
+      color: #1b2c47;
+      font: 15px/1.65 system-ui;
+    }
+    main {
+      max-width: 1120px;
+      margin: auto;
+      padding: 30px;
+    }
+    header,
+    .row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    header {
+      border-bottom: 1px solid #d3ddea;
+      padding-bottom: 16px;
+      font-size: 21px;
+      font-weight: 700;
+    }
+    small,
+    p,
+    label {
+      font-size: 14px;
+      font-weight: 400;
+      color: #5c6d84;
+    }
+    h1 {
+      font-size: 34px;
+      letter-spacing: -1px;
+      margin: 26px 0 4px;
+    }
+    h2 {
+      font-size: 18px;
+      margin: 0 0 14px;
+    }
+    p {
+      margin: 6px 0 18px;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: 1fr 1.2fr;
+      gap: 18px;
+    }
+    article {
+      background: white;
+      border-radius: 16px;
+      padding: 24px;
+      border: 1px solid #dde5ef;
+    }
+    textarea,
+    input,
+    select,
+    button {
+      font: inherit;
+      border: 1px solid #d3ddea;
+      border-radius: 9px;
+      padding: 10px;
+      color: inherit;
+      max-width: 100%;
+      background: white;
+    }
+    button {
+      cursor: pointer;
+    }
+    button:hover {
+      border-color: var(--blue);
+    }
+    textarea {
+      width: 100%;
+      resize: vertical;
+      background: #fafbfd;
+      min-height: 110px;
+    }
+    button.main {
+      background: var(--blue);
+      color: white;
+      width: 100%;
+      margin: 14px 0;
+      border: none;
+      font-weight: 650;
+    }
+    button:disabled {
+      opacity: 0.6;
+    }
+    b,
+    summary,
+    header span {
+      color: var(--blue);
+    }
+    .box {
+      border-radius: 10px;
+      padding: 14px 16px;
+      background: #f2f6fc;
+      margin: 12px 0;
+      overflow-wrap: anywhere;
+    }
+    .hint {
+      font-size: 13px;
+      color: #64758c;
+    }
+    summary {
+      cursor: pointer;
+      font-weight: 600;
+    }
+    pre {
+      white-space: pre-wrap;
+      font: inherit;
+      margin: 6px 0;
+    }
+    select {
+      font-size: 14px;
+    }
+    input[type="checkbox"] {
+      accent-color: var(--blue);
+    }
+    @media (max-width: 760px) {
+      .grid {
+        grid-template-columns: 1fr;
+      }
+      main {
+        padding: 14px;
+      }
+      article {
+        padding: 16px;
+      }
+      h1 {
+        font-size: 26px;
+      }
+    }
+  </style>
+  <main>
+    <header>
+      <span>◈　DocAudit Agent</span><small>本地工作台　 /　 01</small>
+    </header>
+    <h1>采购合同核对</h1>
+    <p>检查预付款、验收期和质保期。点击结果中的原文，查看数字出自哪一行。</p>
+    <div class="grid">
+      <article>
+        <h2>合同原文</h2>
+        <textarea id="text" rows="10">
+设备采购合同 · 示例
+第一条　付款
+预付款为合同总额的 20%。
+第二条　交付
+验收期为 7 天。
+第三条　售后
+质保期为 6 个月。
+
+补充条款
+首付款改为 45%。</textarea>
+        <p>或上传 TXT / 文字版 PDF，文件优先</p>
+        <input type="file" id="file" accept=".txt,.pdf" />
+        <button class="main" id="go">开始核对 →</button>
+        <label
+          ><input id="llm" type="checkbox" />
+          发送证据给已配置的模型初审并生成摘要</label
+        >
+        <p class="hint">内置规则为虚构的采购要求，仅作筛查。</p>
+      </article>
+      <article>
+        <div class="row">
+          <h2>核对报告</h2>
+          <button id="save" disabled>导出 JSON</button>
+        </div>
+        <div id="steps" class="hint">等待提交</div>
+        <div id="out">先用左侧示例看看：正文和附录的首付款一致吗？</div>
+      </article>
+    </div>
+  </main>
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const names = {
+      retrieve: "检索",
+      analyze: "分析",
+      verify: "校验",
+      arbitrate: "二次检索",
+      summarize: "汇总",
+    };
+    function render(data) {
+      const out = $("out");
+      out.replaceChildren();
+      for (const x of data.report) {
+        let d = document.createElement("details");
+        d.className = "box";
+        d.open = x.review;
+        let h = document.createElement("summary");
+        h.textContent = x.item + " " + x.rule + "　 ·　" + x.status;
+        d.append(h);
+        if (x.review)
+          d.append("初判：" + x.initial + "。复核后需对照以下条款。");
+        for (const s of x.sources) {
+          let p = document.createElement("pre");
+          p.textContent = "P" + s.page + " · L" + s.line + "　" + s.text;
+          d.append(p);
+        }
+        if (!x.sources.length) d.append("请核对原文是否使用其他表述。");
+        out.append(d);
+      }
+      if (data.summary) out.append("模型摘要：" + data.summary);
+      $("save").disabled = false;
+      $("save").onclick = () => {
+        let a = document.createElement("a");
+        a.href = URL.createObjectURL(
+          new Blob([JSON.stringify(data, null, 2)], {
+            type: "application/json",
+          }),
+        );
+        a.download = "audit.json";
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+      };
+    }
+    $("go").onclick = async () => {
+      let body = new FormData();
+      body.append("text", $("text").value);
+      body.append("llm", $("llm").checked);
+      if ($("file").files.length) body.append("file", $("file").files[0]);
+      $("save").disabled = true;
+      $("go").disabled = true;
+      $("steps").textContent = "排队";
+      $("out").textContent = "";
+      try {
+        let r = await fetch("/jobs", { method: "POST", body }),
+          j = await r.json();
+        if (!r.ok) throw Error(j.detail);
+        let es = new EventSource("/events/" + j.id);
+        function finish() {
+          es.close();
+          $("go").disabled = false;
+        }
+        es.onerror = () => {
+          finish();
+          $("out").textContent = "连接已断开，请重新提交";
+        };
+        es.onmessage = (e) => {
+          let d = JSON.parse(e.data);
+          if (d.message) {
+            finish();
+            $("out").textContent = d.message;
+            return;
+          }
+          $("steps").textContent += " → " + names[d.stage];
+          if (d.report) {
+            finish();
+            render(d);
+          }
+        };
+      } catch (e) {
+        $("go").disabled = false;
+        $("out").textContent = e.message;
+      }
+    };
+  </script>
+</html>
